@@ -99,22 +99,39 @@ class AIALT_Admin {
 		$d   = AIALT_Generator::defaults();
 		$out = array();
 
-		$out['provider'] = in_array( $in['provider'] ?? '', array( 'anthropic', 'openai', 'filename' ), true ) ? $in['provider'] : $d['provider'];
+		$providers       = AIALT_Generator::providers();
+		$out['provider'] = isset( $providers[ $in['provider'] ?? '' ] ) ? $in['provider'] : $d['provider'];
 
-		foreach ( array( 'anthropic_key', 'openai_key' ) as $k ) {
-			$v = trim( (string) ( $in[ $k ] ?? '' ) );
-			if ( ! empty( $in[ $k . '_clear' ] ) ) {
+		// Keys: a blank field keeps the saved key; the "remove" box clears it.
+		// Old (v1.0) flat keys are carried into the new structure.
+		$old_keys = (array) ( $old['keys'] ?? array() );
+		foreach ( array( 'anthropic', 'openai' ) as $p ) {
+			if ( empty( $old_keys[ $p ] ) && ! empty( $old[ $p . '_key' ] ) ) {
+				$old_keys[ $p ] = $old[ $p . '_key' ];
+			}
+		}
+		$in_keys   = (array) ( $in['keys'] ?? array() );
+		$in_clear  = (array) ( $in['keys_clear'] ?? array() );
+		$in_models = (array) ( $in['models'] ?? array() );
+		$out['keys']   = array();
+		$out['models'] = array();
+		foreach ( $providers as $id => $p ) {
+			$v = trim( (string) ( $in_keys[ $id ] ?? '' ) );
+			if ( ! empty( $in_clear[ $id ] ) ) {
 				$v = '';
 			} elseif ( '' === $v ) {
-				$v = $old[ $k ] ?? '';
+				$v = (string) ( $old_keys[ $id ] ?? '' );
 			}
-			$out[ $k ] = sanitize_text_field( $v );
+			if ( '' !== $v ) {
+				$out['keys'][ $id ] = sanitize_text_field( $v );
+			}
+			$m = sanitize_text_field( $in_models[ $id ] ?? ( $old['models'][ $id ] ?? '' ) );
+			if ( '' !== $m && $m !== ( $p['model'] ?? '' ) ) {
+				$out['models'][ $id ] = $m;
+			}
 		}
+		$out['custom_base'] = esc_url_raw( trim( (string) ( $in['custom_base'] ?? '' ) ) );
 
-		$out['anthropic_model'] = sanitize_text_field( $in['anthropic_model'] ?? '' );
-		$out['anthropic_model'] = $out['anthropic_model'] ? $out['anthropic_model'] : $d['anthropic_model'];
-		$out['openai_model']    = sanitize_text_field( $in['openai_model'] ?? '' );
-		$out['openai_model']    = $out['openai_model'] ? $out['openai_model'] : $d['openai_model'];
 		$out['auto_mode']       = in_array( $in['auto_mode'] ?? '', array( 'off', 'background', 'immediate' ), true ) ? $in['auto_mode'] : $d['auto_mode'];
 		$out['language']        = sanitize_text_field( $in['language'] ?? '' );
 		$out['language']        = $out['language'] ? $out['language'] : $d['language'];
@@ -125,25 +142,70 @@ class AIALT_Admin {
 		return $out;
 	}
 
-	private static function key_field( $key, $const, $s ) {
-		$name = AIALT_Generator::OPTION . '[' . $key . ']';
+	private static function key_field( $pid, $s ) {
+		$const = AIALT_Generator::key_constant( $pid );
 		if ( defined( $const ) && constant( $const ) ) {
 			/* translators: %s: constant name */
 			printf( '<p><em>%s</em></p>', esc_html( sprintf( __( 'Set in wp-config.php via %s.', 'ai-alt-text-generator' ), $const ) ) );
 			return;
 		}
-		$saved = ! empty( $s[ $key ] );
+		$saved = '' !== AIALT_Generator::key( $s, $pid );
 		printf(
-			'<input type="password" class="regular-text" name="%s" value="" autocomplete="new-password" placeholder="%s">',
-			esc_attr( $name ),
+			'<input type="password" class="regular-text" id="aialt-key-%1$s" name="%2$s[keys][%1$s]" value="" autocomplete="new-password" placeholder="%3$s">',
+			esc_attr( $pid ),
+			esc_attr( AIALT_Generator::OPTION ),
 			esc_attr( $saved ? __( '•••••••• saved (leave blank to keep)', 'ai-alt-text-generator' ) : '' )
 		);
 		if ( $saved ) {
 			printf(
-				' <label><input type="checkbox" name="%s" value="1"> %s</label>',
-				esc_attr( AIALT_Generator::OPTION . '[' . $key . '_clear]' ),
+				' <label><input type="checkbox" name="%s[keys_clear][%s]" value="1"> %s</label>',
+				esc_attr( AIALT_Generator::OPTION ),
+				esc_attr( $pid ),
 				esc_html__( 'Remove saved key', 'ai-alt-text-generator' )
 			);
+		}
+	}
+
+	private static function provider_rows( $s ) {
+		$opt = AIALT_Generator::OPTION;
+		foreach ( AIALT_Generator::providers() as $pid => $p ) {
+			if ( 'filename' === $p['type'] ) {
+				continue;
+			}
+			$cls = 'aialt-p aialt-p-' . sanitize_html_class( $pid );
+			if ( 'custom' === $pid ) {
+				?>
+				<tr class="<?php echo esc_attr( $cls ); ?>">
+					<th scope="row"><label for="aialt-base-custom"><?php esc_html_e( 'API base URL', 'ai-alt-text-generator' ); ?></label></th>
+					<td><input id="aialt-base-custom" type="url" class="regular-text code" name="<?php echo esc_attr( $opt ); ?>[custom_base]" value="<?php echo esc_attr( $s['custom_base'] ); ?>" placeholder="https://api.groq.com/openai/v1">
+						<p class="description"><?php esc_html_e( 'The part before /chat/completions. Examples: https://api.groq.com/openai/v1 · https://api.mistral.ai/v1 · https://api.x.ai/v1 · http://localhost:11434/v1 (Ollama)', 'ai-alt-text-generator' ); ?></p></td>
+				</tr>
+				<?php
+			}
+			?>
+			<tr class="<?php echo esc_attr( $cls ); ?>">
+				<th scope="row"><label for="aialt-key-<?php echo esc_attr( $pid ); ?>"><?php echo esc_html( sprintf( /* translators: %s provider */ __( '%s API key', 'ai-alt-text-generator' ), $p['label'] ) ); ?></label></th>
+				<td><?php self::key_field( $pid, $s ); ?>
+					<?php if ( ! empty( $p['key_url'] ) ) : ?>
+						<p class="description"><a href="<?php echo esc_url( $p['key_url'] ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'Get an API key', 'ai-alt-text-generator' ); ?></a></p>
+					<?php endif; ?></td>
+			</tr>
+			<tr class="<?php echo esc_attr( $cls ); ?>">
+				<th scope="row"><label for="aialt-model-<?php echo esc_attr( $pid ); ?>"><?php esc_html_e( 'Model', 'ai-alt-text-generator' ); ?></label></th>
+				<td><input id="aialt-model-<?php echo esc_attr( $pid ); ?>" type="text" class="regular-text code" name="<?php echo esc_attr( $opt ); ?>[models][<?php echo esc_attr( $pid ); ?>]" value="<?php echo esc_attr( AIALT_Generator::model( $s, $pid ) ); ?>" placeholder="<?php echo esc_attr( $p['model'] ?? '' ); ?>">
+					<p class="description">
+						<?php
+						if ( ! empty( $p['model'] ) ) {
+							/* translators: %s model id */
+							echo esc_html( sprintf( __( 'Default: %s. The model must accept image input.', 'ai-alt-text-generator' ), $p['model'] ) ) . ' ';
+						}
+						if ( ! empty( $p['note'] ) ) {
+							echo esc_html( $p['note'] );
+						}
+						?>
+					</p></td>
+			</tr>
+			<?php
 		}
 	}
 
@@ -165,29 +227,15 @@ class AIALT_Admin {
 					<tr>
 						<th scope="row"><?php esc_html_e( 'Provider', 'ai-alt-text-generator' ); ?></th>
 						<td>
-							<label><input type="radio" name="<?php echo esc_attr( $opt ); ?>[provider]" value="anthropic" <?php checked( $s['provider'], 'anthropic' ); ?>> <?php esc_html_e( 'Anthropic Claude (vision)', 'ai-alt-text-generator' ); ?></label><br>
-							<label><input type="radio" name="<?php echo esc_attr( $opt ); ?>[provider]" value="openai" <?php checked( $s['provider'], 'openai' ); ?>> <?php esc_html_e( 'OpenAI (vision)', 'ai-alt-text-generator' ); ?></label><br>
-							<label><input type="radio" name="<?php echo esc_attr( $opt ); ?>[provider]" value="filename" <?php checked( $s['provider'], 'filename' ); ?>> <?php esc_html_e( 'File name only (free, no AI, lower quality)', 'ai-alt-text-generator' ); ?></label>
+							<select id="aialt-provider" name="<?php echo esc_attr( $opt ); ?>[provider]">
+								<?php foreach ( AIALT_Generator::providers() as $pid => $p ) : ?>
+									<option value="<?php echo esc_attr( $pid ); ?>" <?php selected( $s['provider'], $pid ); ?>><?php echo esc_html( $p['label'] ); ?></option>
+								<?php endforeach; ?>
+							</select>
+							<p class="description aialt-p aialt-p-filename"><?php esc_html_e( 'Turns file names like "red-bike_on-beach.jpg" into "Red bike on beach". Free, but it cannot see the image.', 'ai-alt-text-generator' ); ?></p>
 						</td>
 					</tr>
-					<tr class="aialt-p aialt-p-anthropic">
-						<th scope="row"><?php esc_html_e( 'Anthropic API key', 'ai-alt-text-generator' ); ?></th>
-						<td><?php self::key_field( 'anthropic_key', 'AIALT_ANTHROPIC_KEY', $s ); ?>
-							<p class="description"><?php esc_html_e( 'Create one at console.anthropic.com.', 'ai-alt-text-generator' ); ?></p></td>
-					</tr>
-					<tr class="aialt-p aialt-p-anthropic">
-						<th scope="row"><label for="aialt-am"><?php esc_html_e( 'Claude model', 'ai-alt-text-generator' ); ?></label></th>
-						<td><input id="aialt-am" type="text" class="regular-text" name="<?php echo esc_attr( $opt ); ?>[anthropic_model]" value="<?php echo esc_attr( $s['anthropic_model'] ); ?>">
-							<p class="description"><?php esc_html_e( 'A Haiku model is fast and cheap and is plenty for alt text.', 'ai-alt-text-generator' ); ?></p></td>
-					</tr>
-					<tr class="aialt-p aialt-p-openai">
-						<th scope="row"><?php esc_html_e( 'OpenAI API key', 'ai-alt-text-generator' ); ?></th>
-						<td><?php self::key_field( 'openai_key', 'AIALT_OPENAI_KEY', $s ); ?></td>
-					</tr>
-					<tr class="aialt-p aialt-p-openai">
-						<th scope="row"><label for="aialt-om"><?php esc_html_e( 'OpenAI model', 'ai-alt-text-generator' ); ?></label></th>
-						<td><input id="aialt-om" type="text" class="regular-text" name="<?php echo esc_attr( $opt ); ?>[openai_model]" value="<?php echo esc_attr( $s['openai_model'] ); ?>"></td>
-					</tr>
+					<?php self::provider_rows( $s ); ?>
 					<tr>
 						<th scope="row"><?php esc_html_e( 'On upload', 'ai-alt-text-generator' ); ?></th>
 						<td>
@@ -240,12 +288,10 @@ class AIALT_Admin {
 		$queued  = get_transient( 'aialt_queue_' . get_current_user_id() );
 		$queued  = is_array( $queued ) ? count( $queued ) : 0;
 
-		$labels = array(
-			'anthropic' => 'Claude (' . $s['anthropic_model'] . ')',
-			'openai'    => 'OpenAI (' . $s['openai_model'] . ')',
-			'filename'  => __( 'File name only', 'ai-alt-text-generator' ),
-		);
-		$no_key = ( 'anthropic' === $s['provider'] && empty( $s['anthropic_key'] ) ) || ( 'openai' === $s['provider'] && empty( $s['openai_key'] ) );
+		list( $pid, $p ) = AIALT_Generator::provider( $s );
+		$model           = 'filename' === $p['type'] ? '' : AIALT_Generator::model( $s, $pid );
+		$provider_label  = $p['label'] . ( $model ? ' · ' . $model : '' );
+		$no_key          = AIALT_Generator::missing_key( $s );
 		?>
 		<div class="wrap aialt-wrap" id="aialt-bulk">
 			<h1><?php esc_html_e( 'AI Alt Text', 'ai-alt-text-generator' ); ?></h1>
@@ -262,7 +308,7 @@ class AIALT_Admin {
 			<div class="aialt-cards">
 				<div class="aialt-card"><span class="aialt-num"><?php echo esc_html( number_format_i18n( $total ) ); ?></span><?php esc_html_e( 'images', 'ai-alt-text-generator' ); ?></div>
 				<div class="aialt-card <?php echo $missing ? 'is-warn' : 'is-ok'; ?>"><span class="aialt-num" id="aialt-missing-count"><?php echo esc_html( number_format_i18n( $missing ) ); ?></span><?php esc_html_e( 'missing alt text', 'ai-alt-text-generator' ); ?></div>
-				<div class="aialt-card"><span class="aialt-num aialt-small"><?php echo esc_html( $labels[ $s['provider'] ] ); ?></span><?php esc_html_e( 'provider', 'ai-alt-text-generator' ); ?></div>
+				<div class="aialt-card"><span class="aialt-num aialt-small"><?php echo esc_html( $provider_label ); ?></span><?php esc_html_e( 'provider', 'ai-alt-text-generator' ); ?></div>
 			</div>
 
 			<fieldset class="aialt-modes">

@@ -63,13 +63,13 @@
 	/* ---------- Settings page ---------- */
 
 	function toggleProviderRows() {
-		var p = $('input[name="aialt_settings[provider]"]:checked').val();
+		var p = $('#aialt-provider').val();
 		$('.aialt-p').hide();
 		$('.aialt-p-' + p).show();
 	}
-	if ($('input[name="aialt_settings[provider]"]').length) {
+	if ($('#aialt-provider').length) {
 		toggleProviderRows();
-		$(document).on('change', 'input[name="aialt_settings[provider]"]', toggleProviderRows);
+		$('#aialt-provider').on('change', toggleProviderRows);
 	}
 
 	$('#aialt-test').on('click', function () {

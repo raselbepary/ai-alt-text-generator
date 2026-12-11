@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name:       AI Alt Text Generator
- * Description:       Generates alt text for Media Library images with AI vision (Claude or OpenAI), with a free file-name fallback. Runs on upload, per image, in bulk, and via WP-CLI.
- * Version:           1.0.0
+ * Description:       Generates alt text for Media Library images with AI vision (Claude, OpenAI, OpenRouter, Gemini, DeepSeek, Z.ai GLM or any OpenAI-compatible API), with a free file-name fallback. Runs on upload, per image, in bulk, and via WP-CLI.
+ * Version:           1.1.0
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * License:           GPL-2.0-or-later
@@ -13,7 +13,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'AIALT_VERSION', '1.0.0' );
+define( 'AIALT_VERSION', '1.1.0' );
 define( 'AIALT_FILE', __FILE__ );
 define( 'AIALT_DIR', plugin_dir_path( __FILE__ ) );
 define( 'AIALT_URL', plugin_dir_url( __FILE__ ) );

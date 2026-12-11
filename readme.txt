@@ -1,10 +1,12 @@
 === AI Alt Text Generator ===
 Requires at least: 5.8
 Requires PHP: 7.4
-Stable tag: 1.0.0
+Stable tag: 1.1.0
 License: GPLv2 or later
 
-Writes descriptive alt text for Media Library images using AI vision (Anthropic Claude or OpenAI), with a free file-name fallback.
+Writes descriptive alt text for Media Library images using AI vision, with a free file-name fallback.
+
+Providers: Anthropic Claude, OpenAI, OpenRouter, Google Gemini, DeepSeek, Z.ai and Zhipu (GLM), any OpenAI-compatible API (Groq, Mistral, xAI, Ollama, LM Studio and more), or file name only.
 
 == Features ==
 
@@ -18,13 +20,14 @@ Writes descriptive alt text for Media Library images using AI vision (Anthropic 
 == Installation ==
 
 1. Plugins → Add New → Upload Plugin, choose the zip, then Activate.
-2. Settings → AI Alt Text: choose a provider and paste your API key (Anthropic: console.anthropic.com, OpenAI: platform.openai.com).
+2. Settings → AI Alt Text: choose a provider and paste your API key. Each provider has a "Get an API key" link.
 3. Click "Run test" to check it works on your latest image.
 4. Media → AI Alt Text → "Generate alt text" to fill in existing images.
 
-Optional: keep keys out of the database by adding to wp-config.php:
+Optional: keep keys out of the database by adding them to wp-config.php as AIALT_<PROVIDER>_KEY, for example:
   define( 'AIALT_ANTHROPIC_KEY', 'sk-ant-...' );
-  define( 'AIALT_OPENAI_KEY', 'sk-...' );
+  define( 'AIALT_OPENROUTER_KEY', 'sk-or-...' );
+Provider IDs: ANTHROPIC, OPENAI, OPENROUTER, GEMINI, DEEPSEEK, ZAI, ZHIPU, CUSTOM.
 
 == Notes ==
 
@@ -35,6 +38,16 @@ Optional: keep keys out of the database by adding to wp-config.php:
 
 == Developer hooks ==
 
+* `aialt_providers` (filter): add or change providers. Args: $providers.
+* `aialt_request_body` (filter): change the API request body. Args: $body, $provider_id, $attachment_id.
 * `aialt_prompt` (filter): change the prompt. Args: $prompt, $attachment_id, $settings.
 * `aialt_generated_alt` (filter): adjust the alt text before it is saved. Args: $alt, $attachment_id.
 * `aialt_alt_saved` (action): runs after alt text is saved. Args: $attachment_id, $alt.
+
+== Changelog ==
+
+= 1.1.0 =
+* Added OpenRouter, Google Gemini, DeepSeek, Z.ai and Zhipu (GLM), and custom OpenAI-compatible providers. Settings from 1.0 carry over.
+
+= 1.0.0 =
+* First release.

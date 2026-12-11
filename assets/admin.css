@@ -29,3 +29,13 @@
 .aialt-test.err { border-left-color: #b32d2e; }
 .aialt-test p { margin: 4px 0 0; }
 .aialt-test-img { width: 80px; height: 80px; object-fit: cover; border-radius: 3px; }
+
+/* Settings guide */
+.aialt-guide { background: #fff; border: 1px solid #dcdcde; border-radius: 6px; padding: 4px 16px 12px; margin: 16px 0 8px; max-width: 1100px; }
+.aialt-guide summary { cursor: pointer; font-size: 15px; font-weight: 600; padding: 10px 0; }
+.aialt-guide table { margin: 4px 0 8px; }
+.aialt-guide td, .aialt-guide th { vertical-align: top; }
+.aialt-section { margin-top: 28px; padding-top: 16px; border-top: 1px solid #dcdcde; }
+.aialt-suggest { margin: 6px 0 0; color: #50575e; }
+.aialt-suggest li { margin: 2px 0; }
+.aialt-wrap .form-table .description { max-width: 720px; }

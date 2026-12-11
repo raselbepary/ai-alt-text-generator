@@ -67,6 +67,7 @@ class AIALT_Admin {
 			array(
 				'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 				'nonce'   => wp_create_nonce( self::NONCE ),
+				'concurrency' => (int) AIALT_Generator::settings()['concurrency'],
 				'i18n'    => array(
 					'working'   => __( 'Generating…', 'ai-alt-text-generator' ),
 					'done'      => __( 'Done', 'ai-alt-text-generator' ),
@@ -113,8 +114,14 @@ class AIALT_Admin {
 		$in_keys   = (array) ( $in['keys'] ?? array() );
 		$in_clear  = (array) ( $in['keys_clear'] ?? array() );
 		$in_models = (array) ( $in['models'] ?? array() );
-		$out['keys']   = array();
-		$out['models'] = array();
+		$in_endp   = (array) ( $in['endpoints'] ?? array() );
+		$old_endp  = (array) ( $old['endpoints'] ?? array() );
+		if ( empty( $old_endp['custom'] ) && ! empty( $old['custom_base'] ) ) {
+			$old_endp['custom'] = $old['custom_base'];
+		}
+		$out['keys']      = array();
+		$out['models']    = array();
+		$out['endpoints'] = array();
 		foreach ( $providers as $id => $p ) {
 			$v = trim( (string) ( $in_keys[ $id ] ?? '' ) );
 			if ( ! empty( $in_clear[ $id ] ) ) {
@@ -129,8 +136,24 @@ class AIALT_Admin {
 			if ( '' !== $m && $m !== ( $p['model'] ?? '' ) ) {
 				$out['models'][ $id ] = $m;
 			}
+			// Endpoint override: stored only when it differs from the provider's default.
+			$e = esc_url_raw( trim( (string) ( $in_endp[ $id ] ?? ( $old_endp[ $id ] ?? '' ) ) ) );
+			if ( '' !== $e && untrailingslashit( $e ) !== untrailingslashit( (string) ( $p['base'] ?? '' ) ) ) {
+				$out['endpoints'][ $id ] = untrailingslashit( $e );
+			}
 		}
-		$out['custom_base'] = esc_url_raw( trim( (string) ( $in['custom_base'] ?? '' ) ) );
+
+		// Advanced.
+		$num = function ( $key, $min, $max ) use ( $in, $d ) {
+			return isset( $in[ $key ] ) && '' !== $in[ $key ] ? max( $min, min( $max, absint( $in[ $key ] ) ) ) : $d[ $key ];
+		};
+		$out['max_tokens']        = $num( 'max_tokens', 100, 16000 );
+		$out['thinking']          = in_array( $in['thinking'] ?? '', array( 'off', 'auto' ), true ) ? $in['thinking'] : $d['thinking'];
+		$out['image_size']        = in_array( (int) ( $in['image_size'] ?? 0 ), array( 512, 768, 1024, 1568 ), true ) ? (int) $in['image_size'] : $d['image_size'];
+		$out['timeout']           = $num( 'timeout', 15, 300 );
+		$out['retries']           = isset( $in['retries'] ) ? max( 0, min( 3, absint( $in['retries'] ) ) ) : $d['retries'];
+		$out['fallback_filename'] = empty( $in['fallback_filename'] ) ? 0 : 1;
+		$out['concurrency']       = $num( 'concurrency', 1, 5 );
 
 		$out['auto_mode']       = in_array( $in['auto_mode'] ?? '', array( 'off', 'background', 'immediate' ), true ) ? $in['auto_mode'] : $d['auto_mode'];
 		$out['language']        = sanitize_text_field( $in['language'] ?? '' );
@@ -166,46 +189,114 @@ class AIALT_Admin {
 		}
 	}
 
+	private static function help( $text ) {
+		echo '<p class="description">' . wp_kses( $text, array( 'strong' => array(), 'code' => array(), 'em' => array(), 'br' => array() ) ) . '</p>';
+	}
+
 	private static function provider_rows( $s ) {
 		$opt = AIALT_Generator::OPTION;
 		foreach ( AIALT_Generator::providers() as $pid => $p ) {
 			if ( 'filename' === $p['type'] ) {
 				continue;
 			}
-			$cls = 'aialt-p aialt-p-' . sanitize_html_class( $pid );
-			if ( 'custom' === $pid ) {
-				?>
-				<tr class="<?php echo esc_attr( $cls ); ?>">
-					<th scope="row"><label for="aialt-base-custom"><?php esc_html_e( 'API base URL', 'ai-alt-text-generator' ); ?></label></th>
-					<td><input id="aialt-base-custom" type="url" class="regular-text code" name="<?php echo esc_attr( $opt ); ?>[custom_base]" value="<?php echo esc_attr( $s['custom_base'] ); ?>" placeholder="https://api.groq.com/openai/v1">
-						<p class="description"><?php esc_html_e( 'The part before /chat/completions. Examples: https://api.groq.com/openai/v1 · https://api.mistral.ai/v1 · https://api.x.ai/v1 · http://localhost:11434/v1 (Ollama)', 'ai-alt-text-generator' ); ?></p></td>
-				</tr>
-				<?php
-			}
+			$cls  = 'aialt-p aialt-p-' . sanitize_html_class( $pid );
+			$list = 'aialt-models-' . sanitize_html_class( $pid );
 			?>
 			<tr class="<?php echo esc_attr( $cls ); ?>">
-				<th scope="row"><label for="aialt-key-<?php echo esc_attr( $pid ); ?>"><?php echo esc_html( sprintf( /* translators: %s provider */ __( '%s API key', 'ai-alt-text-generator' ), $p['label'] ) ); ?></label></th>
+				<th scope="row"><label for="aialt-key-<?php echo esc_attr( $pid ); ?>"><?php esc_html_e( 'API key', 'ai-alt-text-generator' ); ?></label></th>
 				<td><?php self::key_field( $pid, $s ); ?>
-					<?php if ( ! empty( $p['key_url'] ) ) : ?>
-						<p class="description"><a href="<?php echo esc_url( $p['key_url'] ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'Get an API key', 'ai-alt-text-generator' ); ?></a></p>
-					<?php endif; ?></td>
+					<?php
+					$help = 'custom' === $pid
+						? __( 'Optional for local servers such as Ollama or LM Studio. Stored in your database; to keep it out, add <code>define( \'AIALT_CUSTOM_KEY\', \'...\' );</code> to wp-config.php.', 'ai-alt-text-generator' )
+						/* translators: %s: constant */
+						: sprintf( __( 'Stored in your WordPress database. To keep it out of the database, add <code>define( \'%s\', \'your-key\' );</code> to wp-config.php instead.', 'ai-alt-text-generator' ), AIALT_Generator::key_constant( $pid ) );
+					self::help( $help );
+					if ( ! empty( $p['key_url'] ) ) {
+						printf( '<p class="description"><a href="%s" target="_blank" rel="noopener">%s</a></p>', esc_url( $p['key_url'] ), esc_html__( 'Get an API key ↗', 'ai-alt-text-generator' ) );
+					}
+					?>
+				</td>
 			</tr>
 			<tr class="<?php echo esc_attr( $cls ); ?>">
 				<th scope="row"><label for="aialt-model-<?php echo esc_attr( $pid ); ?>"><?php esc_html_e( 'Model', 'ai-alt-text-generator' ); ?></label></th>
-				<td><input id="aialt-model-<?php echo esc_attr( $pid ); ?>" type="text" class="regular-text code" name="<?php echo esc_attr( $opt ); ?>[models][<?php echo esc_attr( $pid ); ?>]" value="<?php echo esc_attr( AIALT_Generator::model( $s, $pid ) ); ?>" placeholder="<?php echo esc_attr( $p['model'] ?? '' ); ?>">
-					<p class="description">
-						<?php
-						if ( ! empty( $p['model'] ) ) {
-							/* translators: %s model id */
-							echo esc_html( sprintf( __( 'Default: %s. The model must accept image input.', 'ai-alt-text-generator' ), $p['model'] ) ) . ' ';
-						}
-						if ( ! empty( $p['note'] ) ) {
-							echo esc_html( $p['note'] );
-						}
-						?>
-					</p></td>
+				<td>
+					<input id="aialt-model-<?php echo esc_attr( $pid ); ?>" type="text" class="regular-text code" list="<?php echo esc_attr( $list ); ?>" name="<?php echo esc_attr( $opt ); ?>[models][<?php echo esc_attr( $pid ); ?>]" value="<?php echo esc_attr( AIALT_Generator::model( $s, $pid ) ); ?>" placeholder="<?php echo esc_attr( $p['model'] ? $p['model'] : 'model-id' ); ?>">
+					<?php if ( ! empty( $p['suggest'] ) ) : ?>
+						<datalist id="<?php echo esc_attr( $list ); ?>">
+							<?php foreach ( $p['suggest'] as $m => $why ) : ?>
+								<option value="<?php echo esc_attr( $m ); ?>"><?php echo esc_html( $why ); ?></option>
+							<?php endforeach; ?>
+						</datalist>
+						<ul class="aialt-suggest">
+							<?php foreach ( $p['suggest'] as $m => $why ) : ?>
+								<li><code><?php echo esc_html( $m ); ?></code> – <?php echo esc_html( $why ); ?></li>
+							<?php endforeach; ?>
+						</ul>
+					<?php endif; ?>
+					<?php
+					self::help( __( 'Type any model ID the provider offers. It <strong>must accept image input</strong> (vision); text-only models fail. Leave blank for the default.', 'ai-alt-text-generator' ) );
+					if ( ! empty( $p['note'] ) ) {
+						self::help( esc_html( $p['note'] ) );
+					}
+					?>
+				</td>
+			</tr>
+			<tr class="<?php echo esc_attr( $cls ); ?>">
+				<th scope="row"><label for="aialt-endpoint-<?php echo esc_attr( $pid ); ?>"><?php esc_html_e( 'API endpoint', 'ai-alt-text-generator' ); ?></label></th>
+				<td>
+					<input id="aialt-endpoint-<?php echo esc_attr( $pid ); ?>" type="url" class="regular-text code" name="<?php echo esc_attr( $opt ); ?>[endpoints][<?php echo esc_attr( $pid ); ?>]" value="<?php echo esc_attr( $s['endpoints'][ $pid ] ?? '' ); ?>" placeholder="<?php echo esc_attr( $p['base'] ? $p['base'] : 'https://api.example.com/v1' ); ?>">
+					<?php
+					if ( 'custom' === $pid ) {
+						self::help( __( '<strong>Required.</strong> The address before <code>/chat/completions</code>, for example:<br><code>https://api.groq.com/openai/v1</code> · <code>https://api.mistral.ai/v1</code> · <code>https://api.x.ai/v1</code> · <code>http://localhost:11434/v1</code> (Ollama) · <code>http://localhost:1234/v1</code> (LM Studio)', 'ai-alt-text-generator' ) );
+					} elseif ( 'anthropic' === $pid ) {
+						self::help( __( 'Leave blank to use Anthropic directly. Change it only to go through a proxy or gateway that speaks the Anthropic Messages format; <code>/v1/messages</code> is added for you.', 'ai-alt-text-generator' ) );
+					} else {
+						self::help( __( 'Leave blank for the default shown. Change it to use a proxy, gateway, regional server or self-hosted copy of the same API; <code>/chat/completions</code> is added for you.', 'ai-alt-text-generator' ) );
+					}
+					?>
+				</td>
 			</tr>
 			<?php
+		}
+	}
+
+	private static function cost_guide() {
+		$rows = array(
+			array( __( 'Claude Haiku 5.5', 'ai-alt-text-generator' ), '≈ $0.15–0.25', __( 'Very good', 'ai-alt-text-generator' ), __( '<strong>Recommended.</strong> Best balance of quality, speed and price. Keep Thinking off.', 'ai-alt-text-generator' ) ),
+			array( __( 'DeepSeek Flash', 'ai-alt-text-generator' ), '≈ $0.10–0.30', __( 'Good', 'ai-alt-text-generator' ), __( 'Among the cheapest. Prices are lower off-peak; images are shrunk to a small size on their side.', 'ai-alt-text-generator' ) ),
+			array( __( 'Z.ai / Zhipu GLM-5.3 Flash', 'ai-alt-text-generator' ), '≈ $0.20', __( 'Good', 'ai-alt-text-generator' ), __( 'Cheap alternative. Use Zhipu BigModel if your server is in mainland China.', 'ai-alt-text-generator' ) ),
+			array( __( 'Gemini 3.8 Flash', 'ai-alt-text-generator' ), '≈ $1–3', __( 'Very good', 'ai-alt-text-generator' ), __( 'Good if you already pay Google. Always thinks a little; Google has announced a price increase from January 2027.', 'ai-alt-text-generator' ) ),
+			array( __( 'Claude Sonnet 5.5', 'ai-alt-text-generator' ), '≈ $3', __( 'Excellent', 'ai-alt-text-generator' ), __( 'When wording really matters, e.g. product photos for a shop.', 'ai-alt-text-generator' ) ),
+			array( __( 'OpenRouter', 'ai-alt-text-generator' ), __( 'model price + fee', 'ai-alt-text-generator' ), '—', __( 'One key to try many models. Handy for testing before you commit.', 'ai-alt-text-generator' ) ),
+			array( __( 'Custom / local (Ollama, LM Studio)', 'ai-alt-text-generator' ), __( 'free (your hardware)', 'ai-alt-text-generator' ), __( 'Varies', 'ai-alt-text-generator' ), __( 'Images never leave your servers. Needs a vision model and a machine the site can reach.', 'ai-alt-text-generator' ) ),
+			array( __( 'File name only', 'ai-alt-text-generator' ), __( 'free', 'ai-alt-text-generator' ), __( 'Poor', 'ai-alt-text-generator' ), __( 'Only useful if your files are named descriptively.', 'ai-alt-text-generator' ) ),
+		);
+		?>
+		<details class="aialt-guide" open>
+			<summary><?php esc_html_e( 'Which provider should I use?', 'ai-alt-text-generator' ); ?></summary>
+			<table class="widefat striped">
+				<thead><tr>
+					<th><?php esc_html_e( 'Provider / model', 'ai-alt-text-generator' ); ?></th>
+					<th><?php esc_html_e( 'Cost per 1,000 images*', 'ai-alt-text-generator' ); ?></th>
+					<th><?php esc_html_e( 'Quality', 'ai-alt-text-generator' ); ?></th>
+					<th><?php esc_html_e( 'Best for', 'ai-alt-text-generator' ); ?></th>
+				</tr></thead>
+				<tbody>
+				<?php foreach ( $rows as $r ) : ?>
+					<tr><td><strong><?php echo esc_html( $r[0] ); ?></strong></td><td><?php echo esc_html( $r[1] ); ?></td><td><?php echo esc_html( $r[2] ); ?></td><td><?php echo wp_kses( $r[3], array( 'strong' => array() ) ); ?></td></tr>
+				<?php endforeach; ?>
+				</tbody>
+			</table>
+			<p class="description"><?php esc_html_e( '* Rough estimates from list prices in December 2026, for 1024px images with Thinking off. Providers change prices often; check their pricing pages. Thinking on, larger image size or higher-end models cost more.', 'ai-alt-text-generator' ); ?></p>
+			<p class="description"><strong><?php esc_html_e( 'Cheapest setup:', 'ai-alt-text-generator' ); ?></strong> <?php esc_html_e( 'a "Flash" or "Haiku" model + Thinking off + Image size 768px.', 'ai-alt-text-generator' ); ?></p>
+		</details>
+		<?php
+	}
+
+	private static function section( $title, $intro = '' ) {
+		echo '<h2 class="aialt-section">' . esc_html( $title ) . '</h2>';
+		if ( $intro ) {
+			echo '<p>' . esc_html( $intro ) . '</p>';
 		}
 	}
 
@@ -215,52 +306,125 @@ class AIALT_Admin {
 		}
 		$s   = AIALT_Generator::settings();
 		$opt = AIALT_Generator::OPTION;
+		$n   = function ( $key ) use ( $opt ) {
+			return esc_attr( $opt . '[' . $key . ']' );
+		};
 		?>
 		<div class="wrap aialt-wrap">
 			<h1><?php esc_html_e( 'AI Alt Text', 'ai-alt-text-generator' ); ?></h1>
 			<p><?php esc_html_e( 'Generate descriptive alt text for your Media Library images.', 'ai-alt-text-generator' ); ?>
 				<a href="<?php echo esc_url( admin_url( 'upload.php?page=aialt-bulk' ) ); ?>"><?php esc_html_e( 'Go to bulk generator →', 'ai-alt-text-generator' ); ?></a></p>
 
+			<?php self::cost_guide(); ?>
+
 			<form method="post" action="options.php">
 				<?php settings_fields( 'aialt' ); ?>
+
+				<?php self::section( __( '1. AI provider', 'ai-alt-text-generator' ) ); ?>
 				<table class="form-table" role="presentation">
 					<tr>
-						<th scope="row"><?php esc_html_e( 'Provider', 'ai-alt-text-generator' ); ?></th>
+						<th scope="row"><label for="aialt-provider"><?php esc_html_e( 'Provider', 'ai-alt-text-generator' ); ?></label></th>
 						<td>
-							<select id="aialt-provider" name="<?php echo esc_attr( $opt ); ?>[provider]">
+							<select id="aialt-provider" name="<?php echo $n( 'provider' ); // phpcs:ignore WordPress.Security.EscapeOutput ?>">
 								<?php foreach ( AIALT_Generator::providers() as $pid => $p ) : ?>
 									<option value="<?php echo esc_attr( $pid ); ?>" <?php selected( $s['provider'], $pid ); ?>><?php echo esc_html( $p['label'] ); ?></option>
 								<?php endforeach; ?>
 							</select>
+							<?php self::help( __( 'The service that looks at each image and writes the description. Each provider keeps its own key, model and endpoint, so you can switch back and forth.', 'ai-alt-text-generator' ) ); ?>
 							<p class="description aialt-p aialt-p-filename"><?php esc_html_e( 'Turns file names like "red-bike_on-beach.jpg" into "Red bike on beach". Free, but it cannot see the image.', 'ai-alt-text-generator' ); ?></p>
 						</td>
 					</tr>
 					<?php self::provider_rows( $s ); ?>
-					<tr>
-						<th scope="row"><?php esc_html_e( 'On upload', 'ai-alt-text-generator' ); ?></th>
-						<td>
-							<label><input type="radio" name="<?php echo esc_attr( $opt ); ?>[auto_mode]" value="background" <?php checked( $s['auto_mode'], 'background' ); ?>> <?php esc_html_e( 'Generate in the background a few seconds after upload (recommended)', 'ai-alt-text-generator' ); ?></label><br>
-							<label><input type="radio" name="<?php echo esc_attr( $opt ); ?>[auto_mode]" value="immediate" <?php checked( $s['auto_mode'], 'immediate' ); ?>> <?php esc_html_e( 'Generate during the upload (alt is ready when you insert the image, uploads take a few seconds longer)', 'ai-alt-text-generator' ); ?></label><br>
-							<label><input type="radio" name="<?php echo esc_attr( $opt ); ?>[auto_mode]" value="off" <?php checked( $s['auto_mode'], 'off' ); ?>> <?php esc_html_e( 'Off', 'ai-alt-text-generator' ); ?></label>
-							<p class="description"><?php esc_html_e( 'Images that already have alt text are never touched automatically.', 'ai-alt-text-generator' ); ?></p>
-						</td>
-					</tr>
+				</table>
+
+				<?php self::section( __( '2. Alt text style', 'ai-alt-text-generator' ) ); ?>
+				<table class="form-table" role="presentation">
 					<tr>
 						<th scope="row"><label for="aialt-lang"><?php esc_html_e( 'Language', 'ai-alt-text-generator' ); ?></label></th>
-						<td><input id="aialt-lang" type="text" class="regular-text" name="<?php echo esc_attr( $opt ); ?>[language]" value="<?php echo esc_attr( $s['language'] ); ?>"></td>
+						<td><input id="aialt-lang" type="text" class="regular-text" name="<?php echo $n( 'language' ); // phpcs:ignore ?>" value="<?php echo esc_attr( $s['language'] ); ?>">
+							<?php self::help( __( 'Write the language name in English, e.g. <em>English</em>, <em>Bengali</em>, <em>Spanish</em>. Use your site\'s language.', 'ai-alt-text-generator' ) ); ?></td>
 					</tr>
 					<tr>
 						<th scope="row"><label for="aialt-max"><?php esc_html_e( 'Target length', 'ai-alt-text-generator' ); ?></label></th>
-						<td><input id="aialt-max" type="number" min="40" max="300" class="small-text" name="<?php echo esc_attr( $opt ); ?>[max_chars]" value="<?php echo esc_attr( $s['max_chars'] ); ?>"> <?php esc_html_e( 'characters', 'ai-alt-text-generator' ); ?></td>
+						<td><input id="aialt-max" type="number" min="40" max="300" class="small-text" name="<?php echo $n( 'max_chars' ); // phpcs:ignore ?>" value="<?php echo esc_attr( $s['max_chars'] ); ?>"> <?php esc_html_e( 'characters', 'ai-alt-text-generator' ); ?>
+							<?php self::help( __( '<strong>Recommended: 125.</strong> Screen readers read alt text in one go, so short and specific is best. Longer text is trimmed at a word boundary.', 'ai-alt-text-generator' ) ); ?></td>
 					</tr>
 					<tr>
 						<th scope="row"><label for="aialt-ctx"><?php esc_html_e( 'Business context', 'ai-alt-text-generator' ); ?></label></th>
-						<td><textarea id="aialt-ctx" class="large-text" rows="3" name="<?php echo esc_attr( $opt ); ?>[context]" placeholder="<?php esc_attr_e( 'e.g. Family-run HVAC company in Austin, TX. Our vans are blue with a white logo.', 'ai-alt-text-generator' ); ?>"><?php echo esc_textarea( $s['context'] ); ?></textarea>
-							<p class="description"><?php esc_html_e( 'Optional. Helps the AI use your brand, product and place names correctly.', 'ai-alt-text-generator' ); ?></p></td>
+						<td><textarea id="aialt-ctx" class="large-text" rows="3" name="<?php echo $n( 'context' ); // phpcs:ignore ?>" placeholder="<?php esc_attr_e( 'e.g. We design and build water park attractions: slides, launch tubes and conveyors.', 'ai-alt-text-generator' ); ?>"><?php echo esc_textarea( $s['context'] ); ?></textarea>
+							<?php self::help( __( 'Optional but helps a lot. One or two sentences about what you do, plus product, brand and place names, so the AI uses the right words (e.g. "launch tube" instead of "blue tunnel").', 'ai-alt-text-generator' ) ); ?></td>
 					</tr>
 					<tr>
 						<th scope="row"><?php esc_html_e( 'Page context', 'ai-alt-text-generator' ); ?></th>
-						<td><label><input type="checkbox" name="<?php echo esc_attr( $opt ); ?>[use_parent]" value="1" <?php checked( $s['use_parent'], 1 ); ?>> <?php esc_html_e( 'Tell the AI the title of the page or post the image was uploaded to', 'ai-alt-text-generator' ); ?></label></td>
+						<td><label><input type="checkbox" name="<?php echo $n( 'use_parent' ); // phpcs:ignore ?>" value="1" <?php checked( $s['use_parent'], 1 ); ?>> <?php esc_html_e( 'Tell the AI the title of the page or post the image was uploaded to', 'ai-alt-text-generator' ); ?></label>
+							<?php self::help( __( '<strong>Recommended: on.</strong> Adds a few words to each request and usually makes descriptions more relevant.', 'ai-alt-text-generator' ) ); ?></td>
+					</tr>
+				</table>
+
+				<?php self::section( __( '3. Automation', 'ai-alt-text-generator' ) ); ?>
+				<table class="form-table" role="presentation">
+					<tr>
+						<th scope="row"><?php esc_html_e( 'On upload', 'ai-alt-text-generator' ); ?></th>
+						<td>
+							<label><input type="radio" name="<?php echo $n( 'auto_mode' ); // phpcs:ignore ?>" value="background" <?php checked( $s['auto_mode'], 'background' ); ?>> <?php esc_html_e( 'In the background, a few seconds after upload', 'ai-alt-text-generator' ); ?></label><br>
+							<label><input type="radio" name="<?php echo $n( 'auto_mode' ); // phpcs:ignore ?>" value="immediate" <?php checked( $s['auto_mode'], 'immediate' ); ?>> <?php esc_html_e( 'During the upload', 'ai-alt-text-generator' ); ?></label><br>
+							<label><input type="radio" name="<?php echo $n( 'auto_mode' ); // phpcs:ignore ?>" value="off" <?php checked( $s['auto_mode'], 'off' ); ?>> <?php esc_html_e( 'Off', 'ai-alt-text-generator' ); ?></label>
+							<?php self::help( __( '<strong>Background</strong> (recommended) keeps uploads fast; it uses WP-Cron, which runs when the site gets visits. <strong>During the upload</strong> adds a few seconds per image but the alt text is ready when you insert the image into a post. Images that already have alt text are never touched automatically.', 'ai-alt-text-generator' ) ); ?>
+						</td>
+					</tr>
+				</table>
+
+				<?php self::section( __( '4. Advanced', 'ai-alt-text-generator' ), __( 'The defaults suit most sites. Change these if you see errors or want to cut costs.', 'ai-alt-text-generator' ) ); ?>
+				<table class="form-table" role="presentation">
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Thinking', 'ai-alt-text-generator' ); ?></th>
+						<td>
+							<label><input type="radio" name="<?php echo $n( 'thinking' ); // phpcs:ignore ?>" value="off" <?php checked( $s['thinking'], 'off' ); ?>> <?php esc_html_e( 'Off (recommended)', 'ai-alt-text-generator' ); ?></label><br>
+							<label><input type="radio" name="<?php echo $n( 'thinking' ); // phpcs:ignore ?>" value="auto" <?php checked( $s['thinking'], 'auto' ); ?>> <?php esc_html_e( 'Let the model decide', 'ai-alt-text-generator' ); ?></label>
+							<?php self::help( __( 'Newer models (Claude Haiku 5.5, GLM, DeepSeek, Gemini) can "think" before answering. Alt text doesn\'t need it: thinking is billed as output, makes each image slower, and can use up the answer limit so you get an <em>empty response</em>. <strong>Off</strong> asks the model to skip it; models that can\'t switch it off are retried without the setting automatically.', 'ai-alt-text-generator' ) ); ?>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="aialt-tokens"><?php esc_html_e( 'Max answer tokens', 'ai-alt-text-generator' ); ?></label></th>
+						<td><input id="aialt-tokens" type="number" min="100" max="16000" step="1" class="small-text" name="<?php echo $n( 'max_tokens' ); // phpcs:ignore ?>" value="<?php echo esc_attr( $s['max_tokens'] ); ?>">
+							<?php self::help( __( '<strong>Recommended: 1024.</strong> The most the model may write per image, including any thinking. Alt text itself needs about 40 tokens, and you pay only for what is used, so a higher limit costs nothing extra unless the model thinks. If you see "reached the Max answer tokens limit", raise this to 2048–4096 or set Thinking to Off.', 'ai-alt-text-generator' ) ); ?></td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="aialt-size"><?php esc_html_e( 'Image size sent', 'ai-alt-text-generator' ); ?></label></th>
+						<td><select id="aialt-size" name="<?php echo $n( 'image_size' ); // phpcs:ignore ?>">
+								<?php
+								$sizes = array(
+									512  => __( '512px – cheapest, fine for simple photos and logos', 'ai-alt-text-generator' ),
+									768  => __( '768px – cheaper, good for most photos', 'ai-alt-text-generator' ),
+									1024 => __( '1024px – recommended', 'ai-alt-text-generator' ),
+									1568 => __( '1568px – most detail, highest cost', 'ai-alt-text-generator' ),
+								);
+								foreach ( $sizes as $px => $label ) {
+									printf( '<option value="%d" %s>%s</option>', (int) $px, selected( (int) $s['image_size'], $px, false ), esc_html( $label ) );
+								}
+								?>
+							</select>
+							<?php self::help( __( 'Longest side of the copy sent to the AI; your original file is not changed. Most providers charge by image size, so 768px costs roughly half of 1024px. Use 1568px if small text in images (signs, labels) is being missed.', 'ai-alt-text-generator' ) ); ?></td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="aialt-timeout"><?php esc_html_e( 'Request timeout', 'ai-alt-text-generator' ); ?></label></th>
+						<td><input id="aialt-timeout" type="number" min="15" max="300" class="small-text" name="<?php echo $n( 'timeout' ); // phpcs:ignore ?>" value="<?php echo esc_attr( $s['timeout'] ); ?>"> <?php esc_html_e( 'seconds', 'ai-alt-text-generator' ); ?>
+							<?php self::help( __( '<strong>Recommended: 60.</strong> How long to wait for the AI. Raise to 120+ for slow local servers (Ollama) or busy providers. Your host may stop requests sooner.', 'ai-alt-text-generator' ) ); ?></td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="aialt-retries"><?php esc_html_e( 'Retries', 'ai-alt-text-generator' ); ?></label></th>
+						<td><input id="aialt-retries" type="number" min="0" max="3" class="small-text" name="<?php echo $n( 'retries' ); // phpcs:ignore ?>" value="<?php echo esc_attr( $s['retries'] ); ?>">
+							<?php self::help( __( '<strong>Recommended: 1.</strong> Extra tries when the AI returns nothing or the provider has a temporary server error. Each retry is billed. Rate-limit errors are retried separately by the bulk tool.', 'ai-alt-text-generator' ) ); ?></td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Fallback', 'ai-alt-text-generator' ); ?></th>
+						<td><label><input type="checkbox" name="<?php echo $n( 'fallback_filename' ); // phpcs:ignore ?>" value="1" <?php checked( $s['fallback_filename'], 1 ); ?>> <?php esc_html_e( 'Use the file name as alt text when the AI fails', 'ai-alt-text-generator' ); ?></label>
+							<?php self::help( __( '<strong>Recommended: off.</strong> Better than empty alt text only if your files have descriptive names. Not used for missing keys or unsupported files.', 'ai-alt-text-generator' ) ); ?></td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="aialt-conc"><?php esc_html_e( 'Bulk speed', 'ai-alt-text-generator' ); ?></label></th>
+						<td><input id="aialt-conc" type="number" min="1" max="5" class="small-text" name="<?php echo $n( 'concurrency' ); // phpcs:ignore ?>" value="<?php echo esc_attr( $s['concurrency'] ); ?>"> <?php esc_html_e( 'images at a time', 'ai-alt-text-generator' ); ?>
+							<?php self::help( __( '<strong>Recommended: 2.</strong> How many images the bulk tool processes at once. Higher is faster but can hit your provider\'s rate limit (new accounts have low limits) or overload shared hosting. Use 1 for local servers.', 'ai-alt-text-generator' ) ); ?></td>
 					</tr>
 				</table>
 				<?php submit_button(); ?>
@@ -273,7 +437,6 @@ class AIALT_Admin {
 		</div>
 		<?php
 	}
-
 	/* ------------------------------------------------------------------ */
 	/* Bulk page                                                           */
 	/* ------------------------------------------------------------------ */

@@ -93,7 +93,7 @@
 	if (!$bulk.length) return;
 
 	var state = { stop: false, total: 0, done: 0, ok: 0, failed: 0 };
-	var CONCURRENCY = 2;
+	var CONCURRENCY = Math.max(1, Math.min(5, parseInt(cfg.concurrency, 10) || 2));
 
 	function updateProgress() {
 		var pct = state.total ? Math.round((state.done / state.total) * 100) : 0;

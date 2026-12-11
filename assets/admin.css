@@ -1,0 +1,31 @@
+/* AI Alt Text Generator – admin styles */
+.column-aialt { width: 26%; }
+.aialt-alt { display: inline-block; max-width: 100%; }
+.aialt-missing { color: #b32d2e; font-weight: 600; }
+.aialt-err { color: #8a6d00; cursor: help; }
+.aialt-msg { margin-left: 4px; color: #00a32a; }
+.aialt-msg.is-error { color: #b32d2e; }
+
+.aialt-cards { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0; }
+.aialt-card { background: #fff; border: 1px solid #dcdcde; border-radius: 6px; padding: 14px 18px; min-width: 150px; color: #50575e; }
+.aialt-card.is-warn { border-left: 4px solid #dba617; }
+.aialt-card.is-ok { border-left: 4px solid #00a32a; }
+.aialt-num { display: block; font-size: 26px; line-height: 1.2; font-weight: 600; color: #1d2327; margin-bottom: 2px; }
+.aialt-num.aialt-small { font-size: 15px; padding: 6px 0 4px; }
+.aialt-modes { margin: 8px 0 4px; line-height: 2; }
+
+.aialt-progress { height: 10px; max-width: 640px; background: #e5e5e5; border-radius: 5px; overflow: hidden; margin-top: 12px; }
+.aialt-bar { height: 100%; width: 0; background: #2271b1; transition: width .3s ease; }
+.aialt-status { color: #50575e; }
+
+.aialt-log { margin-top: 10px; }
+.aialt-log .aialt-th-img, .aialt-log .aialt-td-img { width: 56px; }
+.aialt-log img { width: 48px; height: 48px; object-fit: cover; border-radius: 3px; display: block; }
+.aialt-row-err td:last-child { color: #b32d2e; }
+.aialt-row-skip td:last-child { color: #787c82; }
+
+.aialt-test { display: flex; gap: 14px; align-items: flex-start; background: #fff; border: 1px solid #dcdcde; border-left-width: 4px; padding: 12px; max-width: 720px; }
+.aialt-test.ok { border-left-color: #00a32a; }
+.aialt-test.err { border-left-color: #b32d2e; }
+.aialt-test p { margin: 4px 0 0; }
+.aialt-test-img { width: 80px; height: 80px; object-fit: cover; border-radius: 3px; }

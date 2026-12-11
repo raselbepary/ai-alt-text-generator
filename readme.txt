@@ -1,7 +1,7 @@
 === AI Alt Text Generator ===
 Requires at least: 5.8
 Requires PHP: 7.4
-Stable tag: 1.1.0
+Stable tag: 1.2.0
 License: GPLv2 or later
 
 Writes descriptive alt text for Media Library images using AI vision, with a free file-name fallback.
@@ -45,6 +45,13 @@ Provider IDs: ANTHROPIC, OPENAI, OPENROUTER, GEMINI, DEEPSEEK, ZAI, ZHIPU, CUSTO
 * `aialt_alt_saved` (action): runs after alt text is saved. Args: $attachment_id, $alt.
 
 == Changelog ==
+
+= 1.2.0 =
+* New Advanced settings with guides: Thinking, Max answer tokens, Image size, Timeout, Retries, Fallback, Bulk speed.
+* Provider cost guide on the settings page; API endpoint override for every provider; model suggestions.
+* Fix: "The AI returned an empty response" with Claude Haiku 5.5. Thinking is now off and the answer limit is 1024 by default.
+* Clear error messages for refusals, safety filters and length limits; retry on empty replies.
+* Fix: transparent PNGs no longer turn black when resized.
 
 = 1.1.0 =
 * Added OpenRouter, Google Gemini, DeepSeek, Z.ai and Zhipu (GLM), and custom OpenAI-compatible providers. Settings from 1.0 carry over.

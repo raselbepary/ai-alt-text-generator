@@ -14,22 +14,30 @@ class AIALT_Generator {
 
 	/**
 	 * Provider registry. "type" is the API dialect: anthropic, openai (OpenAI-compatible
-	 * Chat Completions) or filename. Add your own with the `aialt_providers` filter.
+	 * Chat Completions) or filename. "no_thinking" holds the request fields that switch a
+	 * model's reasoning off; they are dropped automatically if the API rejects them.
+	 * Add or change providers with the `aialt_providers` filter.
 	 */
 	public static function providers() {
 		$providers = array(
 			'anthropic'  => array(
-				'label'   => 'Anthropic Claude',
-				'type'    => 'anthropic',
-				'model'   => 'claude-haiku-5-5',
-				'key_url' => 'https://console.anthropic.com/settings/keys',
-				'note'    => 'Haiku models are fast and cheap, and plenty for alt text.',
+				'label'       => 'Anthropic Claude',
+				'type'        => 'anthropic',
+				'base'        => 'https://api.anthropic.com',
+				'model'       => 'claude-haiku-5-5',
+				'suggest'     => array(
+					'claude-haiku-5-5'  => 'Recommended: fast, very cheap, very good',
+					'claude-sonnet-5-5' => 'Higher quality, about 20× the cost',
+				),
+				'key_url'     => 'https://console.anthropic.com/settings/keys',
+				'no_thinking' => array( 'thinking' => array( 'type' => 'disabled' ) ),
 			),
 			'openai'     => array(
 				'label'   => 'OpenAI',
 				'type'    => 'openai',
 				'base'    => 'https://api.openai.com/v1',
 				'model'   => 'gpt-4o-mini',
+				'suggest' => array( 'gpt-4o-mini' => 'Cheap vision model' ),
 				'key_url' => 'https://platform.openai.com/api-keys',
 			),
 			'openrouter' => array(
@@ -37,39 +45,53 @@ class AIALT_Generator {
 				'type'    => 'openai',
 				'base'    => 'https://openrouter.ai/api/v1',
 				'model'   => 'z-ai/glm-5.3-flash',
+				'suggest' => array( 'z-ai/glm-5.3-flash' => 'Cheap GLM vision model' ),
 				'key_url' => 'https://openrouter.ai/keys',
 				'note'    => 'One key for hundreds of models. Use any model ID from openrouter.ai/models that accepts image input.',
 			),
 			'gemini'     => array(
-				'label'   => 'Google Gemini',
-				'type'    => 'openai',
-				'base'    => 'https://generativelanguage.googleapis.com/v1beta/openai',
-				'model'   => 'gemini-3.8-flash',
-				'key_url' => 'https://aistudio.google.com/apikey',
+				'label'       => 'Google Gemini',
+				'type'        => 'openai',
+				'base'        => 'https://generativelanguage.googleapis.com/v1beta/openai',
+				'model'       => 'gemini-3.8-flash',
+				'suggest'     => array( 'gemini-3.8-flash' => 'Fast vision model' ),
+				'key_url'     => 'https://aistudio.google.com/apikey',
+				'no_thinking' => array( 'reasoning_effort' => 'minimal' ),
+				'note'        => 'Gemini 3 models always think a little; "Thinking: off" sets it to the minimum.',
 			),
 			'deepseek'   => array(
-				'label'   => 'DeepSeek',
-				'type'    => 'openai',
-				'base'    => 'https://api.deepseek.com',
-				'model'   => 'deepseek-flash',
-				'key_url' => 'https://platform.deepseek.com/api_keys',
-				'note'    => 'Only DeepSeek models with vision accept images; others return "This model does not support image".',
+				'label'       => 'DeepSeek',
+				'type'        => 'openai',
+				'base'        => 'https://api.deepseek.com',
+				'model'       => 'deepseek-flash',
+				'suggest'     => array( 'deepseek-flash' => 'Reads images; cheapest off-peak' ),
+				'key_url'     => 'https://platform.deepseek.com/api_keys',
+				'no_thinking' => array( 'thinking' => array( 'type' => 'disabled' ) ),
+				'note'        => 'Only DeepSeek models with vision accept images; others return "This model does not support image".',
 			),
 			'zai'        => array(
-				'label'   => 'Z.ai (GLM, international)',
-				'type'    => 'openai',
-				'base'    => 'https://api.z.ai/api/paas/v4',
-				'model'   => 'glm-5.3-flash',
-				'key_url' => 'https://z.ai/manage-apikey/apikey-list',
-				'note'    => 'Use a GLM model with image input, such as glm-5.3-flash or glm-5v-turbo.',
+				'label'       => 'Z.ai (GLM, international)',
+				'type'        => 'openai',
+				'base'        => 'https://api.z.ai/api/paas/v4',
+				'model'       => 'glm-5.3-flash',
+				'suggest'     => array(
+					'glm-5.3-flash' => 'Cheap, reads images',
+					'glm-5v-turbo'  => 'Vision model, higher cost',
+				),
+				'key_url'     => 'https://z.ai/manage-apikey/apikey-list',
+				'no_thinking' => array( 'thinking' => array( 'type' => 'disabled' ) ),
 			),
 			'zhipu'      => array(
-				'label'   => 'Zhipu BigModel (GLM, mainland China)',
-				'type'    => 'openai',
-				'base'    => 'https://open.bigmodel.cn/api/paas/v4',
-				'model'   => 'glm-5.3-flash',
-				'key_url' => 'https://bigmodel.cn/usercenter/proj-mgmt/apikeys',
-				'note'    => 'Use a GLM model with image input.',
+				'label'       => 'Zhipu BigModel (GLM, mainland China)',
+				'type'        => 'openai',
+				'base'        => 'https://open.bigmodel.cn/api/paas/v4',
+				'model'       => 'glm-5.3-flash',
+				'suggest'     => array(
+					'glm-5.3-flash' => 'Cheap, reads images',
+					'glm-5v-turbo'  => 'Vision model, higher cost',
+				),
+				'key_url'     => 'https://bigmodel.cn/usercenter/proj-mgmt/apikeys',
+				'no_thinking' => array( 'thinking' => array( 'type' => 'disabled' ) ),
 			),
 			'custom'     => array(
 				'label' => 'Custom (OpenAI-compatible)',
@@ -88,25 +110,34 @@ class AIALT_Generator {
 
 	public static function defaults() {
 		return array(
-			'provider'    => 'anthropic',
-			'keys'        => array(),
-			'models'      => array(),
-			'custom_base' => '',
-			'auto_mode'   => 'background', // off | background | immediate
-			'language'    => 'English',
-			'max_chars'   => 125,
-			'context'     => '',
-			'use_parent'  => 1,
+			'provider'          => 'anthropic',
+			'keys'              => array(),
+			'models'            => array(),
+			'endpoints'         => array(),
+			'auto_mode'         => 'background', // off | background | immediate
+			'language'          => 'English',
+			'max_chars'         => 125,
+			'context'           => '',
+			'use_parent'        => 1,
+			// Advanced.
+			'max_tokens'        => 1024,
+			'thinking'          => 'off', // off | auto
+			'image_size'        => 1024,
+			'timeout'           => 60,
+			'retries'           => 1,
+			'fallback_filename' => 0,
+			'concurrency'       => 2,
 		);
 	}
 
 	public static function settings() {
 		$raw = (array) get_option( self::OPTION, array() );
 		$s   = wp_parse_args( $raw, self::defaults() );
-		$s['keys']   = (array) $s['keys'];
-		$s['models'] = (array) $s['models'];
+		foreach ( array( 'keys', 'models', 'endpoints' ) as $k ) {
+			$s[ $k ] = (array) $s[ $k ];
+		}
 
-		// Carry over settings saved by version 1.0.
+		// Carry over settings saved by earlier versions.
 		foreach ( array( 'anthropic', 'openai' ) as $p ) {
 			if ( empty( $s['keys'][ $p ] ) && ! empty( $raw[ $p . '_key' ] ) ) {
 				$s['keys'][ $p ] = $raw[ $p . '_key' ];
@@ -114,6 +145,9 @@ class AIALT_Generator {
 			if ( empty( $s['models'][ $p ] ) && ! empty( $raw[ $p . '_model' ] ) ) {
 				$s['models'][ $p ] = $raw[ $p . '_model' ];
 			}
+		}
+		if ( empty( $s['endpoints']['custom'] ) && ! empty( $raw['custom_base'] ) ) {
+			$s['endpoints']['custom'] = $raw['custom_base'];
 		}
 
 		// Keys defined in wp-config.php win, e.g. AIALT_OPENROUTER_KEY.
@@ -149,9 +183,17 @@ class AIALT_Generator {
 		return $m;
 	}
 
-	/**
-	 * True when the active provider needs a key and none is set.
-	 */
+	/** API base URL: the saved override, or the provider's default. */
+	public static function endpoint( $s, $id ) {
+		$e = trim( (string) ( $s['endpoints'][ $id ] ?? '' ) );
+		if ( '' === $e ) {
+			$all = self::providers();
+			$e   = (string) ( $all[ $id ]['base'] ?? '' );
+		}
+		return untrailingslashit( $e );
+	}
+
+	/** True when the active provider needs a key and none is set. */
 	public static function missing_key( $s ) {
 		list( $id, $p ) = self::provider( $s );
 		return 'filename' !== $p['type'] && 'custom' !== $id && '' === self::key( $s, $id );
@@ -220,21 +262,38 @@ class AIALT_Generator {
 		$s = self::settings();
 		list( $pid, $p ) = self::provider( $s );
 
-		switch ( $p['type'] ) {
-			case 'filename':
-				$alt = self::from_filename( $id );
+		$attempts = 1 + max( 0, (int) $s['retries'] );
+		for ( $i = 0; $i < $attempts; $i++ ) {
+			switch ( $p['type'] ) {
+				case 'filename':
+					$alt = self::from_filename( $id );
+					break;
+				case 'anthropic':
+					$alt = self::call_anthropic( $id, $s, $pid, $p );
+					break;
+				default:
+					$alt = self::call_openai_compatible( $id, $s, $pid, $p );
+			}
+			if ( ! is_wp_error( $alt ) ) {
+				$alt = self::clean( $alt, (int) $s['max_chars'] );
+				if ( '' === $alt ) {
+					$alt = new WP_Error( 'aialt_empty', __( 'The AI returned an empty response.', 'ai-alt-text-generator' ) );
+				}
+			}
+			// Retry only failures that may succeed on a second try.
+			if ( ! is_wp_error( $alt ) || ! in_array( $alt->get_error_code(), array( 'aialt_empty', 'aialt_http' ), true ) ) {
 				break;
-			case 'anthropic':
-				$alt = self::call_anthropic( $id, $s, $pid, $p );
-				break;
-			default:
-				$alt = self::call_openai_compatible( $id, $s, $pid, $p );
+			}
 		}
 
-		if ( ! is_wp_error( $alt ) ) {
-			$alt = self::clean( $alt, (int) $s['max_chars'] );
-			if ( '' === $alt ) {
-				$alt = new WP_Error( 'aialt_empty', __( 'The AI returned an empty response.', 'ai-alt-text-generator' ) );
+		// Optional fallback: use the file name rather than leaving the image without alt text.
+		$source = 'ai';
+		if ( is_wp_error( $alt ) && ! empty( $s['fallback_filename'] ) && 'filename' !== $p['type']
+			&& ! in_array( $alt->get_error_code(), array( 'aialt_nokey', 'aialt_unsupported', 'aialt_auth' ), true ) ) {
+			$fallback = self::from_filename( $id );
+			if ( ! is_wp_error( $fallback ) ) {
+				$alt    = self::clean( $fallback, (int) $s['max_chars'] );
+				$source = 'filename';
 			}
 		}
 
@@ -250,6 +309,7 @@ class AIALT_Generator {
 		if ( $save ) {
 			update_post_meta( $id, '_wp_attachment_image_alt', wp_slash( $alt ) );
 			update_post_meta( $id, '_aialt_generated', time() );
+			update_post_meta( $id, '_aialt_source', $source );
 			delete_post_meta( $id, '_aialt_error' );
 			do_action( 'aialt_alt_saved', $id, $alt );
 		}
@@ -261,41 +321,65 @@ class AIALT_Generator {
 	/* ------------------------------------------------------------------ */
 
 	/**
-	 * Base64 payload of a reasonably small version of the image.
+	 * Base64 payload of the image, resized so its long edge is about $target pixels.
+	 * Uses an existing thumbnail size when one fits, and keeps PNG/GIF/WebP in their own
+	 * format so transparent backgrounds don't turn black.
 	 */
-	private static function image_payload( $id ) {
+	private static function image_payload( $id, $target = 1024 ) {
 		$file = get_attached_file( $id );
 		if ( ! $file || ! file_exists( $file ) ) {
 			return new WP_Error( 'aialt_nofile', __( 'Image file not found on the server.', 'ai-alt-text-generator' ) );
 		}
+		$target = max( 256, (int) $target );
 
-		// Prefer an existing ~1024px size to keep requests small and cheap.
-		$path = $file;
+		// Candidate files: the main file plus every generated size, with their long edge.
+		$cands = array();
+		$dims  = @getimagesize( $file ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+		$cands[] = array( $file, $dims ? max( $dims[0], $dims[1] ) : PHP_INT_MAX );
 		$meta = wp_get_attachment_metadata( $id );
-		foreach ( array( 'large', 'medium_large' ) as $size ) {
-			if ( ! empty( $meta['sizes'][ $size ]['file'] ) ) {
-				$candidate = path_join( dirname( $file ), $meta['sizes'][ $size ]['file'] );
-				if ( file_exists( $candidate ) ) {
-					$path = $candidate;
-					break;
-				}
+		foreach ( (array) ( $meta['sizes'] ?? array() ) as $size ) {
+			if ( empty( $size['file'] ) || empty( $size['width'] ) ) {
+				continue;
+			}
+			$p = path_join( dirname( $file ), $size['file'] );
+			if ( file_exists( $p ) ) {
+				$cands[] = array( $p, max( (int) $size['width'], (int) $size['height'] ) );
+			}
+		}
+		usort(
+			$cands,
+			function ( $a, $b ) {
+				return $a[1] <=> $b[1];
+			}
+		);
+		// Smallest file that is still big enough; otherwise the biggest there is.
+		$pick = end( $cands );
+		foreach ( $cands as $c ) {
+			if ( $c[1] >= $target * 0.9 ) {
+				$pick = $c;
+				break;
 			}
 		}
 
-		$tmp  = '';
+		$path = $pick[0];
 		$mime = wp_check_filetype( $path )['type'];
-		$dims = @getimagesize( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
-		$big  = filesize( $path ) > 3 * MB_IN_BYTES || ( $dims && max( $dims[0], $dims[1] ) > 1568 );
+		$tmp  = '';
+		$need = $pick[1] > $target * 1.25 || filesize( $path ) > 4 * MB_IN_BYTES || ! in_array( $mime, self::SUPPORTED, true );
 
-		if ( $big || ! in_array( $mime, self::SUPPORTED, true ) ) {
+		if ( $need ) {
 			$editor = wp_get_image_editor( $path );
 			if ( ! is_wp_error( $editor ) ) {
-				$editor->resize( 1024, 1024, false );
+				$editor->resize( $target, $target, false );
 				$editor->set_quality( 82 );
-				$saved = $editor->save( trailingslashit( get_temp_dir() ) . 'aialt-' . wp_generate_password( 10, false ) . '.jpg', 'image/jpeg' );
-				if ( ! is_wp_error( $saved ) && ! empty( $saved['path'] ) ) {
-					$path = $tmp = $saved['path'];
-					$mime = 'image/jpeg';
+				$formats = in_array( $mime, self::SUPPORTED, true ) && 'image/gif' !== $mime ? array( $mime, 'image/jpeg' ) : array( 'image/png', 'image/jpeg' );
+				foreach ( $formats as $fmt ) {
+					$ext   = array( 'image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp' )[ $fmt ] ?? 'jpg';
+					$saved = $editor->save( trailingslashit( get_temp_dir() ) . 'aialt-' . wp_generate_password( 10, false ) . '.' . $ext, $fmt );
+					if ( ! is_wp_error( $saved ) && ! empty( $saved['path'] ) ) {
+						$path = $tmp = $saved['path'];
+						$mime = $fmt;
+						break;
+					}
 				}
 			}
 		}
@@ -372,19 +456,47 @@ class AIALT_Generator {
 		return new WP_Error( 'aialt_nokey', sprintf( __( 'Add your %s API key in Settings → AI Alt Text.', 'ai-alt-text-generator' ), $label ) );
 	}
 
+	private static function limit_error( $s ) {
+		/* translators: %d: token limit */
+		return new WP_Error( 'aialt_limit', sprintf( __( 'The model reached the "Max answer tokens" limit (%d) before writing the alt text, usually because it spent the tokens thinking. Set Thinking to "Off" or raise Max answer tokens in Settings → AI Alt Text → Advanced.', 'ai-alt-text-generator' ), (int) $s['max_tokens'] ) );
+	}
+
+	/**
+	 * POST JSON. When $extras (reasoning switches) are rejected with HTTP 400, retry once
+	 * without them, so a model that doesn't support the switch still works.
+	 */
+	private static function post_json( $url, $headers, $body, $extras, $s, $label ) {
+		$send = function ( $payload ) use ( $url, $headers, $s ) {
+			return wp_remote_post(
+				$url,
+				array(
+					'timeout' => max( 10, (int) $s['timeout'] ),
+					'headers' => $headers,
+					'body'    => wp_json_encode( $payload ),
+				)
+			);
+		};
+		$res  = $send( $extras ? array_merge( $body, $extras ) : $body );
+		$data = self::decode( $res, $label );
+		if ( $extras && is_wp_error( $data ) && 400 === (int) ( $data->get_error_data()['status'] ?? 0 ) ) {
+			$data = self::decode( $send( $body ), $label );
+		}
+		return $data;
+	}
+
 	private static function call_anthropic( $id, $s, $pid, $p ) {
 		$key = self::key( $s, $pid );
 		if ( '' === $key ) {
 			return self::no_key_error( $p['label'] );
 		}
-		$img = self::image_payload( $id );
+		$img = self::image_payload( $id, $s['image_size'] );
 		if ( is_wp_error( $img ) ) {
 			return $img;
 		}
 
 		$body = array(
 			'model'      => self::model( $s, $pid ),
-			'max_tokens' => 300,
+			'max_tokens' => max( 100, (int) $s['max_tokens'] ),
 			'messages'   => array(
 				array(
 					'role'    => 'user',
@@ -405,30 +517,43 @@ class AIALT_Generator {
 				),
 			),
 		);
-		$body = apply_filters( 'aialt_request_body', $body, $pid, $id );
+		$body   = apply_filters( 'aialt_request_body', $body, $pid, $id );
+		$extras = 'off' === $s['thinking'] ? (array) ( $p['no_thinking'] ?? array() ) : array();
 
-		$res = wp_remote_post(
-			'https://api.anthropic.com/v1/messages',
+		$base = self::endpoint( $s, $pid );
+		$url  = preg_match( '#/messages$#', $base ) ? $base : $base . '/v1/messages';
+		$data = self::post_json(
+			$url,
 			array(
-				'timeout' => 60,
-				'headers' => array(
-					'x-api-key'         => $key,
-					'anthropic-version' => '2023-06-01',
-					'content-type'      => 'application/json',
-				),
-				'body'    => wp_json_encode( $body ),
-			)
+				'x-api-key'         => $key,
+				'anthropic-version' => '2023-06-01',
+				'content-type'      => 'application/json',
+			),
+			$body,
+			$extras,
+			$s,
+			$p['label']
 		);
-
-		$data = self::decode( $res, $p['label'] );
 		if ( is_wp_error( $data ) ) {
 			return $data;
 		}
+
 		$text = '';
 		foreach ( (array) ( $data['content'] ?? array() ) as $block ) {
 			if ( 'text' === ( $block['type'] ?? '' ) ) {
 				$text .= $block['text'];
 			}
+		}
+		if ( '' === trim( $text ) ) {
+			$stop = (string) ( $data['stop_reason'] ?? '' );
+			if ( 'max_tokens' === $stop ) {
+				return self::limit_error( $s );
+			}
+			if ( 'refusal' === $stop ) {
+				return new WP_Error( 'aialt_refused', __( 'Claude declined to describe this image.', 'ai-alt-text-generator' ) );
+			}
+			/* translators: %s: stop reason */
+			return new WP_Error( 'aialt_empty', sprintf( __( 'The AI returned an empty response (stop reason: %s).', 'ai-alt-text-generator' ), $stop ? $stop : 'none' ) );
 		}
 		return $text;
 	}
@@ -442,16 +567,16 @@ class AIALT_Generator {
 		if ( '' === $key && 'custom' !== $pid ) {
 			return self::no_key_error( $p['label'] );
 		}
-		$base = 'custom' === $pid ? trim( (string) $s['custom_base'] ) : (string) ( $p['base'] ?? '' );
+		$base = self::endpoint( $s, $pid );
 		if ( '' === $base ) {
-			return new WP_Error( 'aialt_nokey', __( 'Set the API base URL for the custom provider in Settings → AI Alt Text.', 'ai-alt-text-generator' ) );
+			return new WP_Error( 'aialt_nokey', __( 'Set the API endpoint for this provider in Settings → AI Alt Text.', 'ai-alt-text-generator' ) );
 		}
 		$model = self::model( $s, $pid );
 		if ( '' === $model ) {
 			return new WP_Error( 'aialt_nokey', __( 'Set a model name in Settings → AI Alt Text.', 'ai-alt-text-generator' ) );
 		}
 
-		$img = self::image_payload( $id );
+		$img = self::image_payload( $id, $s['image_size'] );
 		if ( is_wp_error( $img ) ) {
 			return $img;
 		}
@@ -480,13 +605,9 @@ class AIALT_Generator {
 			),
 		);
 		// OpenAI's newer models only accept max_completion_tokens; most compatible APIs expect max_tokens.
-		// The limit is generous so reasoning models still have room left for the answer.
-		if ( 'openai' === $pid ) {
-			$body['max_completion_tokens'] = 1000;
-		} else {
-			$body['max_tokens'] = 1000;
-		}
-		$body = apply_filters( 'aialt_request_body', $body, $pid, $id );
+		$body[ 'openai' === $pid ? 'max_completion_tokens' : 'max_tokens' ] = max( 100, (int) $s['max_tokens'] );
+		$body   = apply_filters( 'aialt_request_body', $body, $pid, $id );
+		$extras = 'off' === $s['thinking'] ? (array) ( $p['no_thinking'] ?? array() ) : array();
 
 		$headers = array( 'Content-Type' => 'application/json' );
 		if ( '' !== $key ) {
@@ -497,20 +618,15 @@ class AIALT_Generator {
 			$headers['X-Title']      = get_bloginfo( 'name' ) . ' (AI Alt Text Generator)';
 		}
 
-		$res = wp_remote_post(
-			untrailingslashit( $base ) . '/chat/completions',
-			array(
-				'timeout' => 90,
-				'headers' => $headers,
-				'body'    => wp_json_encode( $body ),
-			)
-		);
-
-		$data = self::decode( $res, $p['label'] );
+		$url  = preg_match( '#/chat/completions$#', $base ) ? $base : $base . '/chat/completions';
+		$data = self::post_json( $url, $headers, $body, $extras, $s, $p['label'] );
 		if ( is_wp_error( $data ) ) {
 			return $data;
 		}
-		$content = $data['choices'][0]['message']['content'] ?? '';
+
+		$choice  = $data['choices'][0] ?? array();
+		$message = $choice['message'] ?? array();
+		$content = $message['content'] ?? '';
 		if ( is_array( $content ) ) { // Some APIs return content parts.
 			$text = '';
 			foreach ( $content as $part ) {
@@ -518,24 +634,37 @@ class AIALT_Generator {
 			}
 			$content = $text;
 		}
-		if ( '' === trim( (string) $content ) && 'length' === ( $data['choices'][0]['finish_reason'] ?? '' ) ) {
-			return new WP_Error( 'aialt_empty', __( 'The model used up its output limit while thinking. Pick a non-reasoning or "flash" model.', 'ai-alt-text-generator' ) );
+		if ( '' === trim( (string) $content ) ) {
+			$finish = (string) ( $choice['finish_reason'] ?? '' );
+			if ( ! empty( $message['refusal'] ) ) {
+				/* translators: %s: refusal text from the model */
+				return new WP_Error( 'aialt_refused', sprintf( __( 'The model declined: %s', 'ai-alt-text-generator' ), $message['refusal'] ) );
+			}
+			if ( 'length' === $finish ) {
+				return self::limit_error( $s );
+			}
+			if ( in_array( $finish, array( 'content_filter', 'safety', 'sensitive' ), true ) ) {
+				return new WP_Error( 'aialt_refused', __( "The provider's safety filter blocked this image.", 'ai-alt-text-generator' ) );
+			}
+			/* translators: %s: finish reason */
+			return new WP_Error( 'aialt_empty', sprintf( __( 'The AI returned an empty response (finish reason: %s).', 'ai-alt-text-generator' ), $finish ? $finish : 'none' ) );
 		}
 		return (string) $content;
 	}
 
 	private static function decode( $res, $label ) {
 		if ( is_wp_error( $res ) ) {
-			return $res;
+			return new WP_Error( 'aialt_http', sprintf( '%s: %s', $label, $res->get_error_message() ) );
 		}
 		$code = (int) wp_remote_retrieve_response_code( $res );
 		$data = json_decode( wp_remote_retrieve_body( $res ), true );
 		if ( $code < 200 || $code >= 300 ) {
 			$msg = $data['error']['message'] ?? ( $data[0]['error']['message'] ?? ( is_string( $data['error'] ?? null ) ? $data['error'] : ( $data['message'] ?? wp_remote_retrieve_response_message( $res ) ) ) );
-			return new WP_Error( 'aialt_api', sprintf( '%s API error (%d): %s', $label, $code, $msg ), array( 'status' => $code ) );
+			$err = in_array( $code, array( 401, 403 ), true ) ? 'aialt_auth' : ( $code >= 500 ? 'aialt_http' : 'aialt_api' );
+			return new WP_Error( $err, sprintf( '%s API error (%d): %s', $label, $code, $msg ), array( 'status' => $code ) );
 		}
 		if ( ! is_array( $data ) ) {
-			return new WP_Error( 'aialt_api', sprintf( '%s returned an unreadable response.', $label ) );
+			return new WP_Error( 'aialt_http', sprintf( '%s returned an unreadable response.', $label ) );
 		}
 		if ( isset( $data['error'] ) ) { // Some gateways return errors with HTTP 200.
 			$msg = is_array( $data['error'] ) ? ( $data['error']['message'] ?? wp_json_encode( $data['error'] ) ) : (string) $data['error'];
